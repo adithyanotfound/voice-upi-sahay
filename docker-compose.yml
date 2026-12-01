@@ -5,4 +5,9 @@ services:
     container_name: sahay
     ports:
       - "3000:3000"
+    environment:
+      # Optional. Empty by default, so the app starts without any keys (English only).
+      - SARVAM_API_KEY=${SARVAM_API_KEY:-}
+      - SARVAM_TTS_MODEL=${SARVAM_TTS_MODEL:-bulbul:v4-flash}
+      - SARVAM_STT_MODEL=${SARVAM_STT_MODEL:-saaras:v4}
     restart: unless-stopped

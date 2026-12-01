@@ -33,13 +33,51 @@ export function tokenize(text: string): string[] {
 }
 
 const FILLERS = new Set([
-  "um", "umm", "ummm", "uh", "uhh", "uhm", "er", "erm", "ah", "aa", "aaa", "hmm", "hm", "mm", "mmm",
-  "like", "matlab", "woh", "wo", "yaani", "basically",
-  "उम", "उम्म", "अं", "आ", "आं", "हम्म", "मतलब", "वो", "यानी",
-  "அது", "வந்து", "ம்ம்", "அ",
-  "అంటే", "ఆ", "ఉమ్", "అదీ",
-  "ಅಂದ್ರೆ", "ಅದು", "ಅ",
-  "মানে", "ইয়ে", "উম", "আ",
+  "um",
+  "umm",
+  "ummm",
+  "uh",
+  "uhh",
+  "uhm",
+  "er",
+  "erm",
+  "ah",
+  "aa",
+  "aaa",
+  "hmm",
+  "hm",
+  "mm",
+  "mmm",
+  "like",
+  "matlab",
+  "woh",
+  "wo",
+  "yaani",
+  "basically",
+  "उम",
+  "उम्म",
+  "अं",
+  "आ",
+  "आं",
+  "हम्म",
+  "मतलब",
+  "वो",
+  "यानी",
+  "அது",
+  "வந்து",
+  "ம்ம்",
+  "அ",
+  "అంటే",
+  "ఆ",
+  "ఉమ్",
+  "అదీ",
+  "ಅಂದ್ರೆ",
+  "ಅದು",
+  "ಅ",
+  "মানে",
+  "ইয়ে",
+  "উম",
+  "আ",
 ]);
 
 function isKnownWord(t: string): boolean {
@@ -98,54 +136,203 @@ export function understand(text: string): string[] {
 // Intent word lists
 
 const YES = [
-  "yes", "yeah", "yep", "yup", "yess", "haan", "han", "haa", "haanji", "ji", "jee", "ok", "okay", "okey", "sure",
-  "correct", "right", "theek", "thik", "confirm", "sahi",
-  "हाँ", "हां", "हा", "हाँजी", "जी", "ठीक", "सही", "ओके", "यस",
-  "ஆமாம்", "ஆம்", "சரி", "ஓகே", "எஸ்", "ஆமா",
-  "అవును", "సరే", "ఔను", "ఓకే", "ఎస్",
-  "ಹೌದು", "ಸರಿ", "ಓಕೆ", "ಯೆಸ್",
-  "হ্যাঁ", "হ্যা", "হাঁ", "ঠিক", "ওকে", "ইয়েস",
+  "yes",
+  "yeah",
+  "yep",
+  "yup",
+  "yess",
+  "haan",
+  "han",
+  "haa",
+  "haanji",
+  "ji",
+  "jee",
+  "ok",
+  "okay",
+  "okey",
+  "sure",
+  "correct",
+  "right",
+  "theek",
+  "thik",
+  "confirm",
+  "sahi",
+  "हाँ",
+  "हां",
+  "हा",
+  "हाँजी",
+  "जी",
+  "ठीक",
+  "सही",
+  "ओके",
+  "यस",
+  "ஆமாம்",
+  "ஆம்",
+  "சரி",
+  "ஓகே",
+  "எஸ்",
+  "ஆமா",
+  "అవును",
+  "సరే",
+  "ఔను",
+  "ఓకే",
+  "ఎస్",
+  "ಹೌದು",
+  "ಸರಿ",
+  "ಓಕೆ",
+  "ಯೆಸ್",
+  "হ্যাঁ",
+  "হ্যা",
+  "হাঁ",
+  "ঠিক",
+  "ওকে",
+  "ইয়েস",
 ];
 const NO = [
-  "no", "nope", "nah", "nahi", "nahin", "na", "galat", "wrong", "incorrect", "not",
-  "नहीं", "नही", "ना", "न", "गलत", "ग़लत", "नो",
-  "இல்லை", "இல்ல", "தவறு", "நோ",
-  "లేదు", "కాదు", "తప్పు", "నో",
-  "ಇಲ್ಲ", "ತಪ್ಪು", "ನೋ",
-  "না", "নাহ", "ভুল", "নো",
+  "no",
+  "nope",
+  "nah",
+  "nahi",
+  "nahin",
+  "na",
+  "galat",
+  "wrong",
+  "incorrect",
+  "not",
+  "नहीं",
+  "नही",
+  "ना",
+  "न",
+  "गलत",
+  "ग़लत",
+  "नो",
+  "இல்லை",
+  "இல்ல",
+  "தவறு",
+  "நோ",
+  "లేదు",
+  "కాదు",
+  "తప్పు",
+  "నో",
+  "ಇಲ್ಲ",
+  "ತಪ್ಪು",
+  "ನೋ",
+  "না",
+  "নাহ",
+  "ভুল",
+  "নো",
 ];
 const UNSURE_PHRASES = [
-  "maybe", "perhaps", "not sure", "dont know", "don't know", "i dont know", "shayad", "pata nahi", "pata nahin",
-  "शायद", "पता नहीं", "पता नही", "मालूम नहीं",
-  "தெரியல", "தெரியவில்லை", "இருக்கலாம்",
-  "ఏమో", "తెలియదు",
-  "ಗೊತ್ತಿಲ್ಲ", "ಇರಬಹುದು",
-  "জানি না", "হয়তো", "হয়ত",
+  "maybe",
+  "perhaps",
+  "not sure",
+  "dont know",
+  "don't know",
+  "i dont know",
+  "shayad",
+  "pata nahi",
+  "pata nahin",
+  "शायद",
+  "पता नहीं",
+  "पता नही",
+  "मालूम नहीं",
+  "தெரியல",
+  "தெரியவில்லை",
+  "இருக்கலாம்",
+  "ఏమో",
+  "తెలియదు",
+  "ಗೊತ್ತಿಲ್ಲ",
+  "ಇರಬಹುದು",
+  "জানি না",
+  "হয়তো",
+  "হয়ত",
 ];
 const CANCEL = [
-  "cancel", "stop", "ruko", "rukho", "ruk", "venda", "vendam", "abort",
-  "रुको", "रुकिए", "रुक", "रद्द", "कैंसल", "कैन्सल", "बंद",
-  "வேண்டா", "வேண்டாம்", "நிறுத்து", "நிறுத்துங்கள்", "ரத்து", "கேன்சல்",
-  "ఆపు", "ఆపండి", "వద్దు", "రద్దు", "క్యాన్సల్",
-  "ಬೇಡ", "ನಿಲ್ಲಿಸು", "ನಿಲ್ಲಿಸಿ", "ರದ್ದು", "ಕ್ಯಾನ್ಸಲ್",
-  "থামো", "থামুন", "বাতিল", "ক্যানসেল", "ক্যান্সেল",
+  "cancel",
+  "stop",
+  "ruko",
+  "rukho",
+  "ruk",
+  "venda",
+  "vendam",
+  "abort",
+  "रुको",
+  "रुकिए",
+  "रुक",
+  "रद्द",
+  "कैंसल",
+  "कैन्सल",
+  "बंद",
+  "வேண்டா",
+  "வேண்டாம்",
+  "நிறுத்து",
+  "நிறுத்துங்கள்",
+  "ரத்து",
+  "கேன்சல்",
+  "ఆపు",
+  "ఆపండి",
+  "వద్దు",
+  "రద్దు",
+  "క్యాన్సల్",
+  "ಬೇಡ",
+  "ನಿಲ್ಲಿಸು",
+  "ನಿಲ್ಲಿಸಿ",
+  "ರದ್ದು",
+  "ಕ್ಯಾನ್ಸಲ್",
+  "থামো",
+  "থামুন",
+  "বাতিল",
+  "ক্যানসেল",
+  "ক্যান্সেল",
 ];
 const REPEAT = [
-  "repeat", "again", "dobara", "dubara", "phir",
-  "दोबारा", "दुबारा", "फिर", "रिपीट",
-  "மீண்டும்", "திரும்ப", "ரிப்பீட்",
-  "మళ్ళీ", "మళ్లీ", "రిపీట్",
-  "ಮತ್ತೆ", "ರಿಪೀಟ್",
-  "আবার", "রিপিট",
+  "repeat",
+  "again",
+  "dobara",
+  "dubara",
+  "phir",
+  "दोबारा",
+  "दुबारा",
+  "फिर",
+  "रिपीट",
+  "மீண்டும்",
+  "திரும்ப",
+  "ரிப்பீட்",
+  "మళ్ళీ",
+  "మళ్లీ",
+  "రిపీట్",
+  "ಮತ್ತೆ",
+  "ರಿಪೀಟ್",
+  "আবার",
+  "রিপিট",
 ];
 const SCAN = ["scan", "qr", "स्कैन", "क्यूआर", "ஸ்கேன்", "స్కాన్", "ಸ್ಕ್ಯಾನ್", "স্ক্যান"];
 const LANGUAGE_WORDS = ["language", "bhasha", "भाषा", "लैंग्वेज", "மொழி", "மொழியை", "லாங்குவேஜ்", "భాష", "ಭಾಷೆ", "ভাষা"];
 const CHANGE_WORDS = [
-  "change", "badlo", "badal", "badliye", "बदलो", "बदलें", "बदलिए", "बदल", "चेंज",
-  "மாற்று", "மாற்றுங்கள்", "மாத்து", "சேஞ்ச்",
-  "మార్చు", "మార్చండి", "ఛేంజ్",
-  "ಬದಲಿಸು", "ಬದಲಿಸಿ", "ಬದಲಾಯಿಸು", "ಚೇಂಜ್",
-  "বদলাও", "বদলান", "পরিবর্তন", "চেঞ্জ",
+  "change",
+  "badlo",
+  "badal",
+  "badliye",
+  "बदलो",
+  "बदलें",
+  "बदलिए",
+  "बदल",
+  "चेंज",
+  "மாற்று",
+  "மாற்றுங்கள்",
+  "மாத்து",
+  "சேஞ்ச்",
+  "మార్చు",
+  "మార్చండి",
+  "ఛేంజ్",
+  "ಬದಲಿಸು",
+  "ಬದಲಿಸಿ",
+  "ಬದಲಾಯಿಸು",
+  "ಚೇಂಜ್",
+  "বদলাও",
+  "বদলান",
+  "পরিবর্তন",
+  "চেঞ্জ",
 ];
 const FIRST = ["first", "pehla", "pahla", "पहला", "पहले", "முதல்", "முதலாவது", "మొదటి", "ಮೊದಲ", "ಮೊದಲನೆಯ", "প্রথম"];
 const SECOND = ["second", "doosra", "dusra", "दूसरा", "दूसरे", "இரண்டாவது", "రెండవ", "రెండో", "ಎರಡನೇ", "দ্বিতীয়"];
@@ -188,7 +375,21 @@ export function classifyYesNo(tokens: string[]): YesNo {
 
 const LANGUAGE_NAMES: Record<Lang, string[]> = {
   hi: ["hindi", "हिंदी", "हिन्दी", "ஹிந்தி", "இந்தி", "హిందీ", "ಹಿಂದಿ", "হিন্দি"],
-  en: ["english", "angrezi", "अंग्रेज़ी", "अंग्रेजी", "इंग्लिश", "ஆங்கிலம்", "இங்கிலீஷ்", "ఇంగ్లీష్", "ఆంగ్లం", "ಇಂಗ್ಲಿಷ್", "ಆಂಗ್ಲ", "ইংরেজি", "ইংলিশ"],
+  en: [
+    "english",
+    "angrezi",
+    "अंग्रेज़ी",
+    "अंग्रेजी",
+    "इंग्लिश",
+    "ஆங்கிலம்",
+    "இங்கிலீஷ்",
+    "ఇంగ్లీష్",
+    "ఆంగ్లం",
+    "ಇಂಗ್ಲಿಷ್",
+    "ಆಂಗ್ಲ",
+    "ইংরেজি",
+    "ইংলিশ",
+  ],
   ta: ["tamil", "तमिल", "தமிழ்", "தமிழ", "తమిళం", "ತಮಿಳು", "তামিল"],
   te: ["telugu", "तेलुगु", "तेलगु", "தெலுங்கு", "తెలుగు", "ತೆಲುಗು", "তেলুগু"],
   kn: ["kannada", "कन्नड़", "कन्नड", "கன்னடம்", "కన్నడ", "ಕನ್ನಡ", "কন্নড়", "কানাড়া"],
@@ -223,41 +424,126 @@ export function isWakePhrase(text: string): boolean {
 // Payee matching
 
 const STOPWORDS = new Set([
-  "pay", "send", "transfer", "give", "to", "for", "the", "please", "and", "of", "i", "want", "money", "now",
-  "bhejo", "bhej", "bhejna", "bhejiye", "de", "dedo", "do", "karo", "kar", "ko", "ke", "ka", "ki", "paise", "paisa", "ji",
-  "को", "के", "का", "की", "भेजो", "भेज", "भेजें", "भेजिए", "भेजना", "दो", "दे", "दीजिए", "दें", "करो", "कर", "पैसे", "पैसा", "जी", "और", "है",
-  "அனுப்பு", "அனுப்புங்கள்", "அனுப்புங்க", "கொடு", "கொடுங்கள்", "பணம்", "க்கு", "கு",
-  "పంపు", "పంపండి", "ఇవ్వు", "ఇవ్వండి", "డబ్బు", "కి", "కు",
-  "ಕಳುಹಿಸು", "ಕಳುಹಿಸಿ", "ಕಳಿಸು", "ಕೊಡು", "ಕೊಡಿ", "ಹಣ", "ಗೆ",
-  "পাঠাও", "পাঠান", "দাও", "দিন", "কে", "টাকা",
+  "pay",
+  "send",
+  "transfer",
+  "give",
+  "to",
+  "for",
+  "the",
+  "please",
+  "and",
+  "of",
+  "i",
+  "want",
+  "money",
+  "now",
+  "bhejo",
+  "bhej",
+  "bhejna",
+  "bhejiye",
+  "de",
+  "dedo",
+  "do",
+  "karo",
+  "kar",
+  "ko",
+  "ke",
+  "ka",
+  "ki",
+  "paise",
+  "paisa",
+  "ji",
+  "को",
+  "के",
+  "का",
+  "की",
+  "भेजो",
+  "भेज",
+  "भेजें",
+  "भेजिए",
+  "भेजना",
+  "दो",
+  "दे",
+  "दीजिए",
+  "दें",
+  "करो",
+  "कर",
+  "पैसे",
+  "पैसा",
+  "जी",
+  "और",
+  "है",
+  "அனுப்பு",
+  "அனுப்புங்கள்",
+  "அனுப்புங்க",
+  "கொடு",
+  "கொடுங்கள்",
+  "பணம்",
+  "க்கு",
+  "கு",
+  "పంపు",
+  "పంపండి",
+  "ఇవ్వు",
+  "ఇవ్వండి",
+  "డబ్బు",
+  "కి",
+  "కు",
+  "ಕಳುಹಿಸು",
+  "ಕಳುಹಿಸಿ",
+  "ಕಳಿಸು",
+  "ಕೊಡು",
+  "ಕೊಡಿ",
+  "ಹಣ",
+  "ಗೆ",
+  "পাঠাও",
+  "পাঠান",
+  "দাও",
+  "দিন",
+  "কে",
+  "টাকা",
   ...CURRENCY,
 ]);
 
 export type PayeeMatch =
-  | { kind: "one"; payee: Payee }
-  | { kind: "many"; payees: Payee[] }
-  | { kind: "none"; leftover: string[] };
+  { kind: "one"; payee: Payee } | { kind: "many"; payees: Payee[] } | { kind: "none"; leftover: string[] };
 
-const CONTACT_KEYS = CONTACTS.map((c) => ({
-  contact: c,
-  words: c.words.map((variants) => [...new Set(variants.map(phoneticKey))]),
-}));
+const CONTACT_KEYS = CONTACTS.map((c) => {
+  const words = c.words.map((variants) => [...new Set(variants.map(phoneticKey))]);
+  // Recognisers sometimes join two words ("टीस्टॉल" for "टी स्टॉल"), so also
+  // match neighbouring words written as one.
+  const joined = words.slice(0, -1).map((first, i) => ({
+    at: i,
+    keys: [...new Set(first.flatMap((a) => words[i + 1].map((b) => phoneticKey(a + b))))],
+  }));
+  return { contact: c, words, joined };
+});
 
+/** For each contact: which of its words were heard, and which spoken tokens were used. */
 function scoreContacts(tokens: string[], pool: typeof CONTACT_KEYS) {
   const tokenKeys = tokens.map(phoneticKey);
-  return pool.map(({ contact, words }) => {
-    let hits = 0;
+  return pool.map(({ contact, words, joined }) => {
     const usedTokens = new Set<number>();
-    for (const variants of words) {
+    const matchedWords = new Set<number>();
+    for (const pair of joined) {
+      const single = (k: string) => [pair.at, pair.at + 1].some((wi) => words[wi].some((v) => keysMatch(k, v)));
       const idx = tokenKeys.findIndex(
-        (k, i) => !usedTokens.has(i) && variants.some((v) => keysMatch(k, v)),
+        (k, i) => !usedTokens.has(i) && k.length > 4 && !single(k) && pair.keys.some((v) => keysMatch(k, v, 0.8)),
       );
       if (idx >= 0) {
-        hits++;
         usedTokens.add(idx);
+        matchedWords.add(pair.at).add(pair.at + 1);
       }
     }
-    return { contact, hits, usedTokens };
+    words.forEach((variants, wi) => {
+      if (matchedWords.has(wi)) return;
+      const idx = tokenKeys.findIndex((k, i) => !usedTokens.has(i) && variants.some((v) => keysMatch(k, v)));
+      if (idx >= 0) {
+        usedTokens.add(idx);
+        matchedWords.add(wi);
+      }
+    });
+    return { contact, hits: matchedWords.size, matchedWords, usedTokens };
   });
 }
 
@@ -280,12 +566,8 @@ export function pickFrom(tokens: string[], options: Payee[]): Payee | null {
   const pool = CONTACT_KEYS.filter((c) => options.some((o) => o.id === c.contact.id));
   // Words shared by every option (the "Ramesh" in both) do not help choose.
   const scored = scoreContacts(tokens, pool).map((s) => {
-    const own = s.contact.words.filter(
-      (_, wi) => !options.every((o) => o.words.some((w) => w[0] === s.contact.words[wi][0])),
-    );
-    const ownKeys = own.map((v) => v.map(phoneticKey));
-    const tokenKeys = tokens.map(phoneticKey);
-    const ownHits = ownKeys.filter((variants) => tokenKeys.some((k) => variants.some((v) => keysMatch(k, v)))).length;
+    const shared = (wi: number) => options.every((o) => o.words.some((w) => w[0] === s.contact.words[wi][0]));
+    const ownHits = [...s.matchedWords].filter((wi) => !shared(wi)).length;
     return { contact: s.contact, ownHits };
   });
   const best = Math.max(0, ...scored.map((s) => s.ownHits));

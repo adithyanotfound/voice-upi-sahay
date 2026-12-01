@@ -3,8 +3,10 @@
 // renders `EngineState` and forwards button presses.
 
 import { Earcons, vibrate, type Buzz } from "./audio";
+import { CloudVoice, type CloudStatus } from "./cloud-voice";
+import { SarvamMic, encodeWav16k, transcribe, type Recording } from "./sarvam-mic";
 import { CONTACTS, MERCHANTS, type Payee } from "./contacts";
-import { ENROL_PHRASES, MESSAGES, fill, langMeta, type Lang, type MsgKey } from "./i18n";
+import { ENROL_PHRASES, LANGS, MESSAGES, fill, langMeta, type Lang, type MsgKey } from "./i18n";
 import {
   classifyYesNo,
   detectLanguage,
@@ -73,6 +75,8 @@ export interface DemoSettings {
   bankUp: boolean;
   wakeWord: boolean;
   rate: number;
+  /** Use Sarvam AI for voice and speech recognition (when a key is set). */
+  useSarvam: boolean;
 }
 
 export const DEFAULT_SETTINGS: DemoSettings = {
@@ -84,6 +88,7 @@ export const DEFAULT_SETTINGS: DemoSettings = {
   bankUp: true,
   wakeWord: true,
   rate: 0.92,
+  useSarvam: true,
 };
 
 export interface ScenarioStatus {
@@ -108,6 +113,17 @@ export interface EngineState {
   wakeListening: boolean;
   micProblem: MicProblem | null;
   voiceNote: string | null;
+  voice: {
+    cloud: CloudStatus;
+    cloudLabel: string | null;
+    sttLabel: string | null;
+    browser: string | null;
+    lastError: string | null;
+  };
+  /** Sarvam is configured, reachable and switched on: all six languages are available. */
+  sarvamOn: boolean;
+  /** The user's voice was detected in the current turn (Sarvam recording). */
+  voiceDetected: boolean;
   buzz: { kind: Buzz; n: number } | null;
   log: LogEntry[];
   history: Payment[];
@@ -123,9 +139,13 @@ interface Heard {
   source: "mic" | "typed" | "tap";
   payload?: string;
   tokens: string[];
+  /** Speech was captured but could not be transcribed. */
+  failed?: boolean;
 }
 
 interface ListenOpts {
+  /** Let Sarvam detect the spoken language (the language question). */
+  autoLang?: boolean;
   noSpeechMs?: number;
   endSilenceMs?: number;
   lang?: Lang;
@@ -157,6 +177,15 @@ class EndSession extends Error {
 
 const STORE_KEY = "sahay:v1";
 
+const ONLY_ENGLISH: Localized = {
+  text: "That language needs the Sarvam voice service, which is not available. I will continue in English.",
+  en: "That language needs the Sarvam voice service, which is not available. I will continue in English.",
+};
+const WELCOME_ENGLISH_ONLY: Localized = {
+  text: "Welcome. Only English is available right now, so I will speak in English.",
+  en: "Welcome. Only English is available right now, so I will speak in English.",
+};
+
 function newRef(): string {
   let s = "";
   for (let i = 0; i < 12; i++) s += Math.floor(Math.random() * 10);
@@ -173,6 +202,15 @@ export class SahayEngine {
   private mic = new MicRecognizer();
   private tts = new Speaker();
   private tones = new Earcons();
+  private cloud = new CloudVoice(
+    () => this.tones.context,
+    () => this.syncVoice(),
+  );
+  private prefetched = new Set<string>();
+  private sarvamMic = new SarvamMic();
+  private cloudCheck: Promise<void> = Promise.resolve();
+  /** getUserMedia was refused. Separate from browser-recogniser errors, which do not affect Sarvam. */
+  private micDenied = false;
   private flow: AbortController | null = null;
   private wakeCtrl: AbortController | null = null;
   private active: ListenSession | null = null;
@@ -200,6 +238,9 @@ export class SahayEngine {
       wakeListening: false,
       micProblem: null,
       voiceNote: null,
+      voice: { cloud: "checking", cloudLabel: null, sttLabel: null, browser: null, lastError: null },
+      sarvamOn: false,
+      voiceDetected: false,
       buzz: null,
       log: [],
       history: [],
@@ -240,6 +281,13 @@ export class SahayEngine {
   updateSettings(patch: Partial<DemoSettings>) {
     const before = this.state.settings;
     this.set({ settings: { ...before, ...patch } });
+    if (patch.useSarvam !== undefined && patch.useSarvam !== before.useSarvam) {
+      if (!patch.useSarvam) {
+        this.cloud.stop();
+        this.sarvamMic.close();
+      }
+      this.syncVoice();
+    }
     if (patch.wakeWord !== undefined && patch.wakeWord !== before.wakeWord) {
       if (patch.wakeWord) this.startWake();
       else this.stopWake();
@@ -254,6 +302,7 @@ export class SahayEngine {
   /** Called once on mount (client only). */
   hydrate() {
     this.tts.init(() => this.refreshVoiceNote());
+    this.cloudCheck = this.cloud.check();
     if (!this.mic.supported) this.set({ micProblem: "unsupported" });
     try {
       const raw = localStorage.getItem(STORE_KEY);
@@ -296,10 +345,49 @@ export class SahayEngine {
     }
   }
 
+  /** Sarvam is used when the key is set, the service answers and the panel switch is on. */
+  private get sarvamOn(): boolean {
+    return this.settings.useSarvam && this.cloud.status === "ready";
+  }
+
+  /** Languages Sahay can use right now. Without Sarvam only English works well. */
+  availableLanguages(): Lang[] {
+    return this.sarvamOn ? LANGS.map((l) => l.code) : ["en"];
+  }
+
+  private syncVoice() {
+    this.set({
+      voice: {
+        ...this.state.voice,
+        cloud: this.cloud.status,
+        cloudLabel: this.cloud.label,
+        sttLabel: this.cloud.sttLabel,
+        lastError: this.cloud.lastError,
+      },
+      sarvamOn: this.sarvamOn,
+    });
+    this.enforceLanguage();
+    this.refreshVoiceNote();
+    this.prefetchCommon();
+  }
+
+  /** In fallback mode (no Sarvam) every language except English is switched off. */
+  private enforceLanguage() {
+    if (this.cloud.status === "checking" || this.sarvamOn || this.state.lang === "en") return;
+    const was = langMeta(this.state.lang).english;
+    this.setLang("en");
+    this.log("warn", `${was} needs Sarvam, which is not available, so Sahay switched to English.`);
+  }
+
   private refreshVoiceNote() {
     const meta = langMeta(this.state.lang);
-    const note =
-      this.tts.supported && !this.tts.hasVoice(meta.bcp47)
+    const browserVoice = this.tts.voiceFor(meta.bcp47)?.name ?? null;
+    if (browserVoice !== this.state.voice.browser) {
+      this.set({ voice: { ...this.state.voice, browser: browserVoice } });
+    }
+    const note = this.sarvamOn
+      ? null
+      : this.tts.supported && !this.tts.hasVoice(meta.bcp47)
         ? `This device has no ${meta.english} voice installed, so Sahay speaks English aloud while the screen stays in ${meta.english}.`
         : !this.tts.supported
           ? "This browser cannot speak aloud. Captions on screen still work."
@@ -307,10 +395,34 @@ export class SahayEngine {
     if (note !== this.state.voiceNote) this.set({ voiceNote: note });
   }
 
+  /** Fetch the most common prompts ahead of time so the natural voice starts instantly. */
+  private prefetchCommon() {
+    if (!this.sarvamOn || !this.state.setupDone) return;
+    const lang = this.state.lang;
+    const keys: MsgKey[] = ["readyHint", "howMuch", "touchFinger", "processing", "sayRepeat", "stillHere", "cancelled"];
+    for (const k of keys) {
+      const text = fill(MESSAGES[lang][k]);
+      const id = `${lang}|${this.settings.rate}|${text}`;
+      if (this.prefetched.has(id)) continue;
+      this.prefetched.add(id);
+      this.cloud.prefetch(text, lang, this.settings.rate);
+    }
+  }
+
+  private prefetch(loc: Localized) {
+    if (this.sarvamOn) this.cloud.prefetch(loc.text, this.state.lang, this.settings.rate);
+  }
+
+  private stopSpeech() {
+    this.tts.cancel();
+    this.cloud.stop();
+  }
+
   private setLang(lang: Lang) {
     this.set({ lang });
     this.persist();
     this.refreshVoiceNote();
+    this.prefetchCommon();
   }
 
   private buzz(kind: Buzz) {
@@ -351,14 +463,180 @@ export class SahayEngine {
     if (signal.aborted) throw new Aborted();
     this.set({ caption: { text: loc.text, id: ++this.captionId }, speaking: true });
     this.log("sahay", loc.text);
-    const bcp = langMeta(lang).bcp47;
-    const hasVoice = this.tts.hasVoice(bcp);
-    await this.tts.speak(hasVoice ? loc.text : loc.en, hasVoice ? bcp : "en-IN", this.settings.rate, signal);
+    let spoken = false;
+    if (this.sarvamOn) {
+      // Natural Indian voice: speaks every language, so no English fallback is needed.
+      const res = await this.cloud.speak(loc.text, lang, this.settings.rate, signal);
+      spoken = res.ok;
+      if (!res.ok && !signal.aborted) {
+        this.set({ voice: { ...this.state.voice, lastError: res.error ?? null } });
+        this.log("warn", `Natural voice failed (${res.error}). Using the browser voice.`);
+        this.refreshVoiceNote();
+      }
+    }
+    if (!spoken && !signal.aborted) {
+      const bcp = langMeta(lang).bcp47;
+      const hasVoice = this.tts.hasVoice(bcp);
+      await this.tts.speak(hasVoice ? loc.text : loc.en, hasVoice ? bcp : "en-IN", this.settings.rate, signal);
+    }
     this.set({ speaking: false });
     if (signal.aborted) throw new Aborted();
   }
 
+  /**
+   * One utterance. With Sarvam on, the microphone is recorded here and sent to
+   * Sarvam speech-to-text. Otherwise the browser's recogniser is used. The wake
+   * word and the background "cancel" listener stay on the browser recogniser
+   * when it exists, so idle sounds are never uploaded.
+   */
   private listen(signal: AbortSignal, opts: ListenOpts = {}): Promise<Heard | null> {
+    const ctx = this.tones.context;
+    const browserCanDoIt = this.mic.supported && !this.state.micProblem;
+    const useSarvam =
+      this.sarvamOn && this.useMic && !!ctx && !this.micDenied && !opts.matchEarly && !(opts.quiet && browserCanDoIt);
+    return useSarvam ? this.listenSarvam(signal, opts, ctx!) : this.listenBrowser(signal, opts);
+  }
+
+  private listenSarvam(signal: AbortSignal, opts: ListenOpts, ctx: AudioContext): Promise<Heard | null> {
+    if (signal.aborted) return Promise.reject(new Aborted());
+    const quiet = !!opts.quiet;
+    const lang: Lang | "unknown" = opts.autoLang ? "unknown" : (opts.lang ?? this.state.lang);
+    if (!quiet) {
+      this.tones.listen();
+      this.set({ mic: "listening", heardText: "", interimText: "", silenceAt: null, voiceDetected: false });
+    }
+
+    return new Promise<Heard | null>((resolve, reject) => {
+      let done = false;
+      let rec: Recording | null = null;
+      let typeTimer: ReturnType<typeof setInterval> | undefined;
+      let endTimer: ReturnType<typeof setTimeout> | undefined;
+      const transcribeCtrl = new AbortController();
+
+      const cleanup = () => {
+        done = true;
+        clearInterval(typeTimer);
+        clearTimeout(endTimer);
+        signal.removeEventListener("abort", onAbort);
+        rec?.cancel();
+        transcribeCtrl.abort();
+        if (this.active === session) this.active = null;
+      };
+      const finish = (result: Heard | null) => {
+        if (done) return;
+        cleanup();
+        if (!quiet) {
+          this.set({ mic: result ? "thinking" : "off", silenceAt: null, interimText: "", voiceDetected: false });
+          if (result) this.tones.heard();
+        }
+        resolve(result);
+      };
+      const onAbort = () => {
+        if (done) return;
+        cleanup();
+        if (!quiet) this.set({ mic: "off", silenceAt: null, voiceDetected: false });
+        reject(new Aborted());
+      };
+      signal.addEventListener("abort", onAbort);
+
+      const session: ListenSession = {
+        quiet,
+        inject: (text, confidence, source, payload) => {
+          if (done) return;
+          rec?.cancel();
+          rec = null;
+          if (source === "tap") {
+            finish({ text, confidence: 1, source: "tap", payload, tokens: understand(text) });
+            return;
+          }
+          // simulated speech, shown word by word like a live transcript
+          const words = text.split(/\s+/).filter(Boolean);
+          let i = 0;
+          clearInterval(typeTimer);
+          typeTimer = setInterval(
+            () => {
+              i++;
+              if (!quiet) this.set({ interimText: words.slice(0, i).join(" "), silenceAt: null });
+              if (i >= words.length) {
+                clearInterval(typeTimer);
+                if (!quiet) this.set({ heardText: text, interimText: "", silenceAt: Date.now() });
+                endTimer = setTimeout(
+                  () => finish({ text, confidence: confidence ?? 0.93, source: "typed", tokens: understand(text) }),
+                  quiet ? 50 : 1000,
+                );
+              }
+            },
+            quiet ? 10 : 140,
+          );
+        },
+        finishNow: () => rec?.finishNow(),
+        keepAlive: () => rec?.extend(),
+      };
+      this.active = session;
+
+      const tap = this.pendingTap;
+      if (tap && !quiet) {
+        this.pendingTap = null;
+        session.inject(tap.text, 1, "tap", tap.payload);
+        return;
+      }
+
+      void (async () => {
+        try {
+          await this.sarvamMic.open(ctx);
+        } catch {
+          if (done) return;
+          this.micDenied = true;
+          this.set({ micProblem: "blocked" });
+          this.log("warn", "Microphone permission was not given. Use the type box in the demo panel.");
+          cleanup();
+          this.listenBrowser(signal, opts).then(resolve, reject); // typed input still works
+          return;
+        }
+        if (done) return;
+        rec = this.sarvamMic.record({
+          noSpeechMs: opts.noSpeechMs ?? NO_SPEECH_MS,
+          endSilenceMs: opts.endSilenceMs ?? END_SILENCE_MS,
+          onVoice: (silenceSince) => {
+            if (!quiet && !done) this.set({ voiceDetected: true, silenceAt: silenceSince });
+          },
+        });
+        const samples = await rec.result;
+        if (done) return;
+        if (!samples) {
+          finish(null);
+          return;
+        }
+        if (!quiet) this.set({ mic: "thinking", silenceAt: null });
+        const started = performance.now();
+        try {
+          const wav = encodeWav16k(samples, this.sarvamMic.sampleRate);
+          const t = await transcribe(wav, lang, transcribeCtrl.signal);
+          if (done) return;
+          this.cloud.reportSuccess();
+          const seconds = (samples.length / this.sarvamMic.sampleRate).toFixed(1);
+          this.log(
+            "check",
+            `Sarvam transcribed ${seconds} s of speech in ${Math.round(performance.now() - started)} ms`,
+          );
+          if (!t.text) {
+            finish({ text: "", confidence: 0, source: "mic", tokens: [], failed: true });
+            return;
+          }
+          // Sarvam does not report a transcript confidence; use the same default as the browser.
+          finish({ text: t.text, confidence: 0.92, source: "mic", tokens: understand(t.text) });
+        } catch (e) {
+          if (done) return;
+          const message = e instanceof Error ? e.message : String(e);
+          this.log("warn", `Sarvam speech-to-text failed (${message}).`);
+          this.cloud.reportFailure(message);
+          finish({ text: "", confidence: 0, source: "mic", tokens: [], failed: true });
+        }
+      })();
+    });
+  }
+
+  private listenBrowser(signal: AbortSignal, opts: ListenOpts = {}): Promise<Heard | null> {
     if (signal.aborted) return Promise.reject(new Aborted());
     const quiet = !!opts.quiet;
     const noSpeechMs = opts.noSpeechMs ?? NO_SPEECH_MS;
@@ -430,9 +708,7 @@ export class SahayEngine {
           return;
         }
         const measured = confidences.filter((c) => c > 0);
-        const browserConfidence = measured.length
-          ? measured.reduce((a, b) => a + b, 0) / measured.length
-          : 0.92; // Chrome reports 0 when it does not know
+        const browserConfidence = measured.length ? measured.reduce((a, b) => a + b, 0) / measured.length : 0.92; // Chrome reports 0 when it does not know
         finish({
           text,
           confidence: forcedConfidence ?? browserConfidence,
@@ -469,7 +745,12 @@ export class SahayEngine {
           onProblem: (p) => {
             if (this.state.micProblem !== p) {
               this.set({ micProblem: p });
-              this.log("warn", p === "blocked" ? "Microphone blocked. Use the type box in the demo panel." : "Speech service unreachable. Use the type box in the demo panel.");
+              this.log(
+                "warn",
+                p === "blocked"
+                  ? "Microphone blocked. Use the type box in the demo panel."
+                  : "Speech service unreachable. Use the type box in the demo panel.",
+              );
             }
           },
           onEnd: () => {
@@ -506,18 +787,21 @@ export class SahayEngine {
           clearTimeout(noSpeechTimer);
           clearTimeout(endTimer);
           clearInterval(typeTimer);
-          typeTimer = setInterval(() => {
-            i++;
-            interim = words.slice(0, i).join(" ");
-            if (!quiet) this.set({ heardText: base, interimText: interim, silenceAt: null });
-            if (i >= words.length) {
-              clearInterval(typeTimer);
-              base = [base, interim].filter(Boolean).join(" ");
-              interim = "";
-              if (!quiet) this.set({ heardText: base, interimText: "", silenceAt: Date.now() });
-              endTimer = setTimeout(() => finalize("typed", confidence), quiet ? 50 : 1000);
-            }
-          }, quiet ? 10 : 140);
+          typeTimer = setInterval(
+            () => {
+              i++;
+              interim = words.slice(0, i).join(" ");
+              if (!quiet) this.set({ heardText: base, interimText: interim, silenceAt: null });
+              if (i >= words.length) {
+                clearInterval(typeTimer);
+                base = [base, interim].filter(Boolean).join(" ");
+                interim = "";
+                if (!quiet) this.set({ heardText: base, interimText: "", silenceAt: Date.now() });
+                endTimer = setTimeout(() => finalize("typed", confidence), quiet ? 50 : 1000);
+              }
+            },
+            quiet ? 10 : 140,
+          );
         },
         finishNow: () => {
           if (shownText()) {
@@ -545,6 +829,7 @@ export class SahayEngine {
   /** Effective recognition confidence: browser value, or the demo override. */
   private confidenceOf(h: Heard): number {
     if (h.source === "tap") return 1;
+    if (h.failed) return 0;
     const c = this.settings.confMode === "manual" ? this.settings.confidence : h.confidence;
     this.set({ lastScore: { ...this.state.lastScore, confidence: c } });
     return c;
@@ -575,7 +860,11 @@ export class SahayEngine {
         await this.say(this.msg("stillHere"), signal);
         continue;
       }
-      this.log("user", h.text, h.source === "mic" ? undefined : h.source === "tap" ? "tapped" : "typed");
+      this.log(
+        "user",
+        h.failed ? "(speech could not be transcribed)" : h.text || "(no words recognised)",
+        h.source === "mic" ? undefined : h.source === "tap" ? "tapped" : "typed",
+      );
       if (h.source !== "tap") {
         const cleaned = h.tokens.join(" ");
         if (cleaned !== tokenize(h.text).join(" ")) this.log("check", `Stutter and fillers removed: “${cleaned}”`);
@@ -627,7 +916,8 @@ export class SahayEngine {
       } finally {
         if (this.flow === ctrl) {
           this.flow = null;
-          this.set({ mic: "off", speaking: false, silenceAt: null });
+          this.sarvamMic.close();
+          this.set({ mic: "off", speaking: false, silenceAt: null, voiceDetected: false });
           if (this.state.screen.id === "home") this.startWake();
         }
       }
@@ -662,7 +952,7 @@ export class SahayEngine {
     this.flow?.abort();
     this.flow = null;
     this.touchWaiter = null;
-    this.tts.cancel();
+    this.stopSpeech();
   }
 
   private goHome() {
@@ -673,17 +963,19 @@ export class SahayEngine {
   // --- setup S1–S4 ---------------------------------------------------------
 
   private async askLanguage(signal: AbortSignal, setup: boolean): Promise<Lang> {
-    const prompt: Localized = setup
-      ? { text: MESSAGES.en.welcome, en: MESSAGES.en.welcome }
-      : this.msg("sayLanguage");
+    const prompt: Localized = setup ? { text: MESSAGES.en.welcome, en: MESSAGES.en.welcome } : this.msg("sayLanguage");
     const ctx: Ctx = { fails: 0 };
     const voiceLang: Lang = setup ? "en" : this.state.lang;
     await this.say(prompt, signal, voiceLang);
     for (;;) {
-      const h = await this.hear(ctx, signal, { lang: voiceLang });
-      if (h.payload) return h.payload as Lang;
-      const lang = detectLanguage(h.tokens);
+      const h = await this.hear(ctx, signal, { lang: voiceLang, autoLang: true });
+      const lang = (h.payload as Lang | undefined) ?? detectLanguage(h.tokens);
       if (lang) {
+        if (!this.availableLanguages().includes(lang)) {
+          this.log("check", `${langMeta(lang).english} needs Sarvam, which is not available`);
+          await this.say(ONLY_ENGLISH, signal, "en");
+          return "en";
+        }
         this.log("check", `Language: ${langMeta(lang).english}`);
         return lang;
       }
@@ -693,9 +985,16 @@ export class SahayEngine {
   }
 
   private async setupFlow(signal: AbortSignal) {
-    // S1 language
+    // S1 language. Without Sarvam only English is offered, so there is nothing to ask.
     this.setScreen({ id: "language", setup: true });
-    const lang = await this.askLanguage(signal, true);
+    await Promise.race([this.cloudCheck, this.sleep(3000, signal)]); // know which languages exist
+    let lang: Lang;
+    if (this.availableLanguages().length === 1) {
+      await this.say(WELCOME_ENGLISH_ONLY, signal, "en");
+      lang = "en";
+    } else {
+      lang = await this.askLanguage(signal, true);
+    }
     this.setLang(lang);
 
     // S2 bank
@@ -791,7 +1090,13 @@ export class SahayEngine {
         signal,
         this.msg("confirm", (l) => ({ amt: amountPhrase(draft.amount, l), payee: draft.payee.names[l] })),
       );
-      if (answer === "yes") break;
+      if (answer === "yes") {
+        // warm the natural voice for the result while the fingerprint step runs
+        this.prefetch(
+          this.msg("success", (l) => ({ amt: amountPhrase(draft.amount, l), payee: draft.payee.names[l] })),
+        );
+        break;
+      }
       corrections++;
       if (corrections > 2) {
         this.tones.cancel();
@@ -907,8 +1212,18 @@ export class SahayEngine {
       this.log(
         "check",
         [
-          newAmount !== null ? `Amount ${formatINR(newAmount)}` : p.amount.status === "unclear" ? "Amount unclear" : "No amount",
-          newPayee ? `payee ${newPayee.names.en}` : several ? `${several.length} payees match` : p.scan ? "scan requested" : "no payee",
+          newAmount !== null
+            ? `Amount ${formatINR(newAmount)}`
+            : p.amount.status === "unclear"
+              ? "Amount unclear"
+              : "No amount",
+          newPayee
+            ? `payee ${newPayee.names.en}`
+            : several
+              ? `${several.length} payees match`
+              : p.scan
+                ? "scan requested"
+                : "no payee",
         ].join(", "),
       );
 
@@ -920,13 +1235,22 @@ export class SahayEngine {
 
       if (newAmount === null && !newPayee && !several && !p.scan) {
         const unknownName = p.payee.kind === "none" && p.payee.leftover.some((w) => w.length > 2);
-        await this.fail(ctx, signal, unknownName && purpose !== "amount" ? "payeeNotFound" : p.amount.status === "unclear" ? "sayAmountAgain" : "sayAgain");
+        await this.fail(
+          ctx,
+          signal,
+          unknownName && purpose !== "amount"
+            ? "payeeNotFound"
+            : p.amount.status === "unclear"
+              ? "sayAmountAgain"
+              : "sayAgain",
+        );
         continue;
       }
 
       // 0.5–0.85: read back what was heard before using it
       if (conf < 0.85 && (newAmount !== null || newPayee)) {
-        const key: MsgKey = newAmount !== null && newPayee ? "heardBoth" : newAmount !== null ? "heardAmount" : "heardPayee";
+        const key: MsgKey =
+          newAmount !== null && newPayee ? "heardBoth" : newAmount !== null ? "heardAmount" : "heardPayee";
         this.setScreen({ id: "talk", purpose: "readback" });
         const answer = await this.askYesNo(
           ctx,
@@ -1024,7 +1348,10 @@ export class SahayEngine {
     this.tones.heard();
     this.buzz("once");
     this.setScreen({ id: "scan", status: "found", merchant });
-    await this.say(this.msg("scanned", (l) => ({ name: merchant.names[l] })), signal);
+    await this.say(
+      this.msg("scanned", (l) => ({ name: merchant.names[l] })),
+      signal,
+    );
     return merchant;
   }
 
@@ -1155,12 +1482,13 @@ export class SahayEngine {
 
   /** Ask for the microphone early, so the permission prompt does not eat the 8-second timer. */
   private async primeMic() {
-    if (!this.useMic || !this.mic.supported || this.state.micProblem) return;
+    if (!this.useMic || this.micDenied) return;
     if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) return;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       stream.getTracks().forEach((t) => t.stop());
     } catch {
+      this.micDenied = true;
       this.set({ micProblem: "blocked" });
       this.log("warn", "Microphone permission was not given. Use the type box in the demo panel.");
     }
@@ -1197,7 +1525,7 @@ export class SahayEngine {
       this.active.finishNow(); // "I'm done speaking"
       return;
     }
-    if (st.speaking) this.tts.cancel(); // skip the current sentence
+    if (st.speaking) this.stopSpeech(); // skip the current sentence
   }
 
   touchFingerprint() {
@@ -1211,7 +1539,7 @@ export class SahayEngine {
       return;
     }
     this.pendingTap = { text, payload };
-    if (this.state.speaking) this.tts.cancel();
+    if (this.state.speaking) this.stopSpeech();
   }
 
   cancel() {
@@ -1278,13 +1606,18 @@ export class SahayEngine {
       interimText: "",
       speaking: false,
     });
+    this.sarvamMic.close();
     this.log("event", "Demo reset. Setup will run again.");
   }
 
   // ---------------------------------------------------------------- scenarios
 
   /** Put the app into a known state before a scripted test. Must run inside a click. */
-  prepareScenario(lang: Lang) {
+  prepareScenario(lang: Lang): boolean {
+    if (!this.availableLanguages().includes(lang)) {
+      this.log("warn", `This test needs ${langMeta(lang).english}, which needs Sarvam. Add SARVAM_API_KEY to run it.`);
+      return false;
+    }
     this.tones.unlock();
     this.tts.unlock();
     this.abortFlow();
@@ -1295,6 +1628,7 @@ export class SahayEngine {
     this.set({ ready: true, setupDone: true, enrolDone: 5, caption: null });
     this.setLang(lang);
     this.goHome();
+    return true;
   }
 
   endScenario() {

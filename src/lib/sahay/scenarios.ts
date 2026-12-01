@@ -232,8 +232,11 @@ export class ScenarioRunner {
   async run(sc: Scenario) {
     const e = this.engine;
     this.stopped = false;
-    e.prepareScenario(sc.lang);
-    e.updateSettings({ ...DEFAULT_SETTINGS, wakeWord: e.settings.wakeWord, rate: e.settings.rate, ...sc.settings });
+    if (!e.prepareScenario(sc.lang)) {
+      e.setScenario({ id: sc.id, title: sc.title, step: 0, total: sc.steps.length, outcome: "stopped" });
+      return;
+    }
+    e.updateSettings({ ...DEFAULT_SETTINGS, wakeWord: e.settings.wakeWord, rate: e.settings.rate, useSarvam: e.settings.useSarvam, ...sc.settings });
     e.log("event", `Test started: ${sc.title}`);
     let ok = true;
     try {
@@ -286,7 +289,12 @@ export class ScenarioRunner {
       const outcome = ok && !this.stopped ? "done" : "stopped";
       e.log(outcome === "done" ? "event" : "warn", outcome === "done" ? `Test finished: ${sc.title}` : `Test stopped: ${sc.title}`);
       e.setScenario({ id: sc.id, title: sc.title, step: sc.steps.length, total: sc.steps.length, outcome });
-      e.updateSettings({ ...DEFAULT_SETTINGS, wakeWord: e.settings.wakeWord, rate: e.settings.rate });
+      e.updateSettings({
+        ...DEFAULT_SETTINGS,
+        wakeWord: e.settings.wakeWord,
+        rate: e.settings.rate,
+        useSarvam: e.settings.useSarvam,
+      });
       if (this.stopped) e.stopEverything();
       e.endScenario();
     }

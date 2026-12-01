@@ -45,9 +45,9 @@ function Intro() {
           Pay at the shop counter with your voice.
         </motion.h1>
         <p className="text-[16px] leading-relaxed text-muted-foreground">
-          Sahay is a voice-first UPI assistant for blind and low-vision people in India. It understands Hindi, English,
-          Tamil, Telugu, Kannada and Bengali, including stutters and mixed speech, and confirms every payment before money
-          moves.
+          Sahay is a voice-first UPI assistant for blind and low-vision people in India. With Sarvam AI it listens and
+          speaks in Hindi, English, Tamil, Telugu, Kannada and Bengali, including stutters and mixed speech, and confirms
+          every payment before money moves. Without a Sarvam key it runs in English on the browser&apos;s own voice.
         </p>
       </div>
       <dl className="flex flex-col gap-3 border-t border-border pt-5">

@@ -6,6 +6,11 @@ type Wave = OscillatorType;
 export class Earcons {
   private ctx: AudioContext | null = null;
 
+  /** Shared with the natural-voice player, so one gesture unlocks both. */
+  get context(): AudioContext | null {
+    return this.ctx;
+  }
+
   unlock() {
     if (typeof window === "undefined") return;
     if (!this.ctx) {

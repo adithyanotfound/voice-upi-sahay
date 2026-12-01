@@ -23,9 +23,27 @@ npm install
 npm run dev
 ```
 
-**Vercel:** import the repository and deploy. There are no environment variables to set.
+**Vercel:** import the repository and deploy. No environment variables are required.
 
-Use **Chrome or Edge** for speech recognition. The microphone works on `localhost` or over HTTPS. If there is no microphone, type into the demo panel or run a test from the Tests tab; the app behaves the same way.
+### Languages and the Sarvam key
+
+| | Without a key | With `SARVAM_API_KEY` |
+| --- | --- | --- |
+| Languages | English only | Hindi, English, Tamil, Telugu, Kannada, Bengali |
+| Voice | Browser speech synthesis | Sarvam Bulbul (`bulbul:v4-flash`) |
+| Listening | Browser speech recognition (Chrome, Edge) | Sarvam Saaras (`saaras:v4`) |
+
+Browser voices and recognition are good in English but poor or missing for Indian languages on most devices, so those languages are switched off until Sarvam is available. If Sarvam fails during use (rejected key, no credits, offline), Sahay switches to English and keeps going. Get a key at [dashboard.sarvam.ai](https://dashboard.sarvam.ai):
+
+```bash
+cp .env.example .env.local      # npm run dev
+cp .env.example .env            # docker compose
+# then set SARVAM_API_KEY=...
+```
+
+On Vercel, add `SARVAM_API_KEY` under Project Settings, Environment Variables. The key stays on the server (`/api/tts`, `/api/stt`). Without it, the demo panel shows "Key not set" and the app runs in English.
+
+Without a Sarvam key, use **Chrome or Edge** for speech recognition. The microphone works on `localhost` or over HTTPS. If there is no microphone, type into the demo panel or run a test from the Tests tab; the app behaves the same way.
 
 ## Try it
 
@@ -51,7 +69,7 @@ The panel next to the phone (a drawer on mobile) controls everything that is sim
 
 ### Acceptance tests
 
-The **Tests** tab runs each check from the brief, typing the user's words at the moment Sahay listens, so you can watch and hear the full flow:
+The **Tests** tab runs each check from the brief, typing the user's words at the moment Sahay listens, so you can watch and hear the full flow. Tests in Hindi, Tamil, Telugu, Kannada and Bengali need a Sarvam key; without one they are greyed out.
 
 | Test | What happens |
 | --- | --- |
@@ -68,9 +86,9 @@ Six more runs cover two contacts with the same name, QR scan, unsure hearing, a 
 
 Everything runs in the browser, so there are no keys and no per-request cost.
 
-- **Speech in:** Web Speech API recognition (`hi-IN`, `en-IN`, `ta-IN`, `te-IN`, `kn-IN`, `bn-IN`), continuous with interim results. Speech ends only after 3 seconds of silence, so stutters and pauses are not cut off. 8 seconds of silence gives "I'm still here. Please speak."; a second time ends the session.
+- **Speech in:** with Sarvam, the browser records the microphone only while Sahay listens and detects speech itself (`src/lib/sahay/sarvam-mic.ts`). Speech ends only after 3 seconds of silence, so stutters and pauses are not cut off. 8 seconds of silence gives "I'm still here. Please speak."; a second time ends the session. Silence is trimmed and the clip goes to Sarvam Saaras as 16 kHz WAV through `/api/stt`, with the contact names as key terms. Without Sarvam, the browser's Web Speech recogniser is used for English with the same timing rules. The "Hey Sahay" wake word always uses the browser recogniser, so idle room sound is never uploaded.
 - **Understanding** (`src/lib/sahay/nlu.ts`, `numbers.ts`, `translit.ts`): fillers and repeated syllables are removed ("प प पचास" → "पचास", "two two hundred" → "two hundred"). Amounts are read from digits or words in all six languages, mixed freely, including "ढाई सौ", "साढ़े तीन सौ", "আড়াইশো" and Indian shorthand like "two fifty" = 250. If two different amounts are heard, Sahay asks again instead of guessing. Payees are matched through a shared phonetic key, so "ரமேஷ் டீ ஸ்டாலுக்கு" matches Ramesh Tea Stall.
-- **Speech out:** browser speech synthesis in the chosen language, slow and calm. Amounts are spoken in words; above ₹1,000 the digits follow one by one. If a device has no voice for the language, Sahay speaks English while the screen stays in the chosen language.
+- **Speech out:** with a key, Sarvam Bulbul (`bulbul:v4-flash`) speaks each language with a voice made for it. Common prompts are fetched ahead of time and cached on the server and in the browser, so repeated sentences cost nothing. Without a key, or if the service fails twice, Sahay switches to English with browser speech synthesis, preferring natural voices. Amounts are spoken in words; above ₹1,000 the digits follow one by one.
 - **Flow** (`src/lib/sahay/engine.ts`): one state machine for setup (S1–S4) and payment (steps 1–8), with tones from Web Audio and vibration where the device supports it.
 
 The ₹10,000 limit is checked just before the confirmation is read, so the user never confirms a payment that cannot go through.
@@ -85,8 +103,10 @@ src/components/reactbits/ RotatingText and CountUp from React Bits
 
 | Depends on | If it fails or gets expensive |
 | --- | --- |
-| Browser speech recognition (Google in Chrome, Microsoft in Edge) | Free today. The recogniser sits behind one class (`MicRecognizer`), so it can be swapped for an on-device model or Bhashini without touching the flow. The type box keeps the demo usable. |
-| Browser speech synthesis | Falls back to English audio when a language voice is missing; captions always show the full text. |
+| Sarvam Saaras speech-to-text (optional key) | About ₹0.49 per minute of audio. Only trimmed speech is sent, never idle sound. On failure Sahay falls back to the browser recogniser in English. |
+| Browser speech recognition (Google in Chrome, Microsoft in Edge) | Free. Used for English without a key and for the wake word. The type box keeps the demo usable without any microphone. |
+| Sarvam Bulbul voices (optional key) | Paid per character. Prompts are short and cached, and the server route is rate limited per IP. If the key is missing, rejected or out of credits, Sahay switches to English with browser voices mid-conversation without stopping. |
+| Browser speech synthesis | Free. Falls back to English audio when a language voice is missing; captions always show the full text. |
 | UPI, bank, biometrics, speaker recognition | Simulated in this prototype. |
 
 ## Stack

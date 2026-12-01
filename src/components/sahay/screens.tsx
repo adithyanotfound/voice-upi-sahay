@@ -39,7 +39,10 @@ function useBarsMode(): BarsMode {
   const { state } = useEngine();
   const text = state.heardText || state.interimText;
   if (state.speaking) return "speaking";
-  if (state.mic === "listening") return text ? "hearing" : "listening";
+  if (state.mic === "listening") {
+    if (state.voiceDetected) return state.silenceAt ? "listening" : "hearing";
+    return text ? "hearing" : "listening";
+  }
   if (state.mic === "thinking") return "thinking";
   return "idle";
 }
@@ -180,7 +183,11 @@ export function SplashScreen() {
             transition={{ duration: 2.8, repeat: Infinity, delay: i * 0.93, ease: "easeOut" }}
           />
         ))}
-        <motion.div initial={{ scale: 0, rotate: -40 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: "spring", stiffness: 180, damping: 14 }}>
+        <motion.div
+          initial={{ scale: 0, rotate: -40 }}
+          animate={{ scale: 1, rotate: 0 }}
+          transition={{ type: "spring", stiffness: 180, damping: 14 }}
+        >
           <SahayMark size={120} />
         </motion.div>
       </div>
@@ -228,25 +235,34 @@ export function LanguageScreen({ setup }: { setup: boolean }) {
         className="text-[28px] leading-snug"
       />
       <div className="grid grid-cols-2 gap-3">
-        {LANGS.map((l, i) => (
-          <motion.button
-            key={l.code}
-            type="button"
-            onClick={() => engine.tapAnswer(l.native, l.code)}
-            aria-label={`${l.english}, ${l.native}`}
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.1 + i * 0.05 }}
-            whileTap={{ scale: 0.95 }}
-            className={cn(
-              "flex min-h-[96px] flex-col items-start justify-center rounded-[24px] border-[3px] px-4 text-left",
-              !setup && l.code === state.lang ? "border-sun bg-sun text-ink" : "border-white/25 text-white",
-            )}
-          >
-            <span className="text-[28px] font-bold leading-tight">{l.native}</span>
-            {l.native !== l.english && <span className="text-[24px] leading-tight opacity-70">{l.english}</span>}
-          </motion.button>
-        ))}
+        {LANGS.map((l, i) => {
+          const off = !state.sarvamOn && l.code !== "en";
+          return (
+            <motion.button
+              key={l.code}
+              type="button"
+              disabled={off}
+              onClick={() => engine.tapAnswer(l.native, l.code)}
+              aria-label={off ? `${l.english}, needs Sarvam, not available` : `${l.english}, ${l.native}`}
+              initial={{ opacity: 0, y: 16 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.1 + i * 0.05 }}
+              whileTap={{ scale: 0.95 }}
+              className={cn(
+                "flex min-h-[96px] flex-col items-start justify-center rounded-[24px] border-[3px] px-4 text-left disabled:cursor-not-allowed",
+                !setup && l.code === state.lang ? "border-sun bg-sun text-ink" : "border-white/25 text-white",
+                off && "border-dashed border-white/15 text-white/35",
+              )}
+            >
+              <span className="text-[28px] font-bold leading-tight">{l.native}</span>
+              {off ? (
+                <span className="text-[24px] leading-tight">Needs Sarvam</span>
+              ) : (
+                l.native !== l.english && <span className="text-[24px] leading-tight opacity-70">{l.english}</span>
+              )}
+            </motion.button>
+          );
+        })}
       </div>
       <div className="mt-auto">
         <Transcript />
@@ -316,7 +332,14 @@ export function EnrolVoiceScreen({ screen }: { screen: Extract<Screen, { id: "en
       >
         {screen.phrase}
       </motion.p>
-      <div className="flex gap-2" role="progressbar" aria-valuemin={0} aria-valuemax={5} aria-valuenow={state.enrolDone} aria-label="Voice phrases saved">
+      <div
+        className="flex gap-2"
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={5}
+        aria-valuenow={state.enrolDone}
+        aria-label="Voice phrases saved"
+      >
         {Array.from({ length: 5 }).map((_, i) => (
           <div key={i} className="h-3 flex-1 overflow-hidden rounded-full bg-white/15">
             <motion.div
@@ -352,7 +375,11 @@ export function HomeScreen() {
           {meta.hello}
         </motion.h2>
         {state.caption && state.speaking ? (
-          <Caption text={state.caption.text} id={state.caption.id} className="text-[24px] font-medium leading-snug text-white/80" />
+          <Caption
+            text={state.caption.text}
+            id={state.caption.id}
+            className="text-[24px] font-medium leading-snug text-white/80"
+          />
         ) : (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[24px] text-white/75">
             <span>{ui.orSay}</span>
@@ -421,7 +448,7 @@ export function TalkScreen({ screen }: { screen: Extract<Screen, { id: "talk" }>
   const ui = useUi();
   const mode = useBarsMode();
   const listening = state.mic === "listening";
-  const hasText = !!(state.heardText || state.interimText);
+  const hasText = !!(state.heardText || state.interimText || state.voiceDetected);
   return (
     <div className={pad}>
       <StateLabel />
@@ -452,7 +479,13 @@ function MiniMic() {
   const mode = useBarsMode();
   const { state } = useEngine();
   const ui = useUi();
-  const label = state.speaking ? ui.speaking : state.mic === "listening" ? ui.listening : state.mic === "thinking" ? ui.checking : "";
+  const label = state.speaking
+    ? ui.speaking
+    : state.mic === "listening"
+      ? ui.listening
+      : state.mic === "thinking"
+        ? ui.checking
+        : "";
   const shown = [state.heardText, state.interimText].filter(Boolean).join(" ");
   return (
     <div className="flex flex-col gap-2">
@@ -557,7 +590,11 @@ export function ConfirmScreen({ screen }: { screen: Extract<Screen, { id: "confi
         <Avatar payee={screen.payee} size={60} />
         <span className="text-[30px] font-bold leading-tight">{screen.payee.names[state.lang]}</span>
       </motion.div>
-      <Caption text={state.caption?.text} id={state.caption?.id} className="text-[24px] font-medium leading-snug text-white/75" />
+      <Caption
+        text={state.caption?.text}
+        id={state.caption?.id}
+        className="text-[24px] font-medium leading-snug text-white/75"
+      />
       <div className="mt-auto flex flex-col gap-3">
         <MiniMic />
         <YesNo />
@@ -630,7 +667,9 @@ export function ResultScreen({ screen }: { screen: Extract<Screen, { id: "result
     <div className={cn(pad, "items-center text-center")}>
       <div className="flex flex-1 flex-col items-center justify-center gap-3">
         <ResultMark ok={p.ok} />
-        <span className={cn("text-[30px] font-bold", p.ok ? "text-sun" : "text-white")}>{p.ok ? ui.paid : ui.failed}</span>
+        <span className={cn("text-[30px] font-bold", p.ok ? "text-sun" : "text-white")}>
+          {p.ok ? ui.paid : ui.failed}
+        </span>
         <span className="text-[64px] font-extrabold leading-none tracking-tight">
           <CountUp to={p.amount} from={0} duration={0.8} separator="," prefix="₹" trigger="load" />
         </span>
@@ -638,9 +677,7 @@ export function ResultScreen({ screen }: { screen: Extract<Screen, { id: "result
           <span className="text-white/60">{ui.to} </span>
           {p.payee.names[state.lang]}
         </span>
-        <span className="text-[24px] text-white/60">
-          {p.ok ? `${time}, ref ${p.ref.slice(-4)}` : ui.noMoneyTaken}
-        </span>
+        <span className="text-[24px] text-white/60">{p.ok ? `${time}, ref ${p.ref.slice(-4)}` : ui.noMoneyTaken}</span>
       </div>
       <div className="flex w-full flex-col gap-3">
         <MiniMic />
@@ -671,7 +708,11 @@ export function LockedScreen() {
         <Lock className="size-20 text-sun" strokeWidth={2.2} />
       </motion.div>
       <Caption text={state.caption?.text} id={state.caption?.id} className="text-[30px] leading-snug" />
-      <BigAction onClick={() => engine.pressMain("the button")} label={ui.startAgain} className="mt-4 min-h-[96px] text-[30px]">
+      <BigAction
+        onClick={() => engine.pressMain("the button")}
+        label={ui.startAgain}
+        className="mt-4 min-h-[96px] text-[30px]"
+      >
         {ui.startAgain}
       </BigAction>
     </div>

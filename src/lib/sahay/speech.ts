@@ -168,8 +168,10 @@ export class Speaker {
     const norm = (s: string) => s.replace("_", "-").toLowerCase();
     const target = norm(bcp47);
     const prefix = target.split("-")[0];
+    // Edge's "Online (Natural)" voices and Apple's enhanced voices sound best,
+    // then Google's network voices, then anything else.
     const rank = (v: SpeechSynthesisVoice) =>
-      /google/i.test(v.name) ? 0 : /natural|neural|premium|enhanced/i.test(v.name) ? 1 : /microsoft/i.test(v.name) ? 2 : 3;
+      /natural|neural|premium|enhanced/i.test(v.name) ? 0 : /google/i.test(v.name) ? 1 : /microsoft/i.test(v.name) ? 2 : 3;
     const exact = this.voices.filter((v) => norm(v.lang) === target).sort((a, b) => rank(a) - rank(b));
     if (exact.length) return exact[0];
     const loose = this.voices

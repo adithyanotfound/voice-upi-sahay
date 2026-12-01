@@ -38,11 +38,13 @@ function ToggleRow({
   checked,
   onChange,
   description,
+  disabled,
 }: {
   label: string;
   checked: boolean;
   onChange: (v: boolean) => void;
-  description?: string;
+  description?: ReactNode;
+  disabled?: boolean;
 }) {
   const id = useId();
   return (
@@ -51,7 +53,14 @@ function ToggleRow({
         <span className="text-[14px] font-medium">{label}</span>
         {description && <span className="text-[13px] text-muted-foreground">{description}</span>}
       </label>
-      <Switch id={id} checked={checked} onCheckedChange={onChange} aria-label={label} className="mt-0.5" />
+      <Switch
+        id={id}
+        checked={checked}
+        onCheckedChange={onChange}
+        aria-label={label}
+        disabled={disabled}
+        className="mt-0.5"
+      />
     </div>
   );
 }
@@ -130,6 +139,59 @@ function SpeakBox() {
   );
 }
 
+function SarvamSection() {
+  const { engine, state } = useEngine();
+  const s = state.settings;
+  const v = state.voice;
+  const ready = v.cloud === "ready";
+  const on = state.sarvamOn;
+  const description =
+    v.cloud === "checking"
+      ? "Checking whether a Sarvam key is set."
+      : v.cloud === "no-key"
+        ? "Key not set. Add SARVAM_API_KEY to .env.local (see .env.example) and restart. Until then Sahay runs in English with this browser's voice and speech recognition."
+        : v.cloud === "unavailable"
+          ? `Sarvam did not answer${v.lastError ? ` (${v.lastError})` : ""}, so Sahay switched to English with this browser's voice and recognition.`
+          : "Natural voices and speech recognition made for Indian languages. Turn off to see the English-only fallback.";
+  return (
+    <Section
+      title="Sarvam AI"
+      note={
+        on
+          ? "Speech is recorded only while Sahay listens and is sent after three seconds of silence. Common prompts are cached, so each sentence is paid for once."
+          : "Without Sarvam, Hindi, Tamil, Telugu, Kannada and Bengali are switched off, because browser voices and recognition handle them poorly."
+      }
+    >
+      <ToggleRow
+        label="Use Sarvam for voice and listening"
+        description={description}
+        checked={on}
+        disabled={!ready}
+        onChange={(value) => engine.updateSettings({ useSarvam: value })}
+      />
+      <dl className="grid grid-cols-[92px_1fr] gap-x-3 gap-y-1.5 text-[13px]">
+        <dt className="text-muted-foreground">Speaks with</dt>
+        <dd className="font-semibold">{on ? (v.cloudLabel ?? "Sarvam Bulbul") : (v.browser ?? "browser voice")}</dd>
+        <dt className="text-muted-foreground">Listens with</dt>
+        <dd className="font-semibold">
+          {on
+            ? (v.sttLabel ?? "Sarvam Saaras")
+            : state.micProblem === "unsupported"
+              ? "type box only"
+              : "browser speech recognition"}
+        </dd>
+        <dt className="text-muted-foreground">Languages</dt>
+        <dd className="font-semibold">{on ? "Hindi, English, Tamil, Telugu, Kannada, Bengali" : "English only"}</dd>
+      </dl>
+      {s.useSarvam && !ready && v.cloud !== "checking" && (
+        <p className="text-[13px] text-muted-foreground">
+          Tip: Microsoft Edge has the most natural free English voice.
+        </p>
+      )}
+    </Section>
+  );
+}
+
 function Controls() {
   const { engine, state } = useEngine();
   const s = state.settings;
@@ -143,18 +205,32 @@ function Controls() {
     <div className="flex flex-col px-5">
       <SpeakBox />
 
+      <SarvamSection />
+
       <Section
         title="Speaker match"
         note={`Every request is scored against the owner's voice profile. ${VOICE_PASS}% or more passes. One miss asks again, two lock the session.`}
       >
         <div className="flex items-baseline justify-between">
           <span className="text-[28px] font-bold tabular-nums">{s.voiceScore}%</span>
-          <span className={cn("rounded-md px-2 py-0.5 text-[13px] font-semibold", voicePass ? "bg-sun text-ink" : "bg-ink text-white")}>
+          <span
+            className={cn(
+              "rounded-md px-2 py-0.5 text-[13px] font-semibold",
+              voicePass ? "bg-sun text-ink" : "bg-ink text-white",
+            )}
+          >
             {voicePass ? "Owner" : "Not the owner"}
           </span>
         </div>
         <div className="relative pt-1">
-          <Slider value={[s.voiceScore]} min={0} max={100} step={1} onValueChange={([v]) => set({ voiceScore: v })} aria-label="Speaker match score" />
+          <Slider
+            value={[s.voiceScore]}
+            min={0}
+            max={100}
+            step={1}
+            onValueChange={([v]) => set({ voiceScore: v })}
+            aria-label="Speaker match score"
+          />
           <Meter value={s.voiceScore} max={100} mark={VOICE_PASS} label="Pass mark" />
         </div>
       </Section>
@@ -171,28 +247,57 @@ function Controls() {
         />
         <AnimatePresence initial={false}>
           {s.confMode === "manual" && (
-            <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
+            <motion.div
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: "auto", opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              className="overflow-hidden"
+            >
               <div className="flex items-center gap-4 pt-2">
-                <Slider value={[conf]} min={0} max={100} step={1} onValueChange={([v]) => set({ confidence: v / 100 })} aria-label="Recognition confidence" />
+                <Slider
+                  value={[conf]}
+                  min={0}
+                  max={100}
+                  step={1}
+                  onValueChange={([v]) => set({ confidence: v / 100 })}
+                  aria-label="Recognition confidence"
+                />
                 <span className="w-12 text-right text-[15px] font-semibold tabular-nums">{conf}%</span>
               </div>
             </motion.div>
           )}
         </AnimatePresence>
         {state.lastScore.confidence !== undefined && (
-          <p className="text-[13px] text-muted-foreground">Last utterance scored {Math.round(state.lastScore.confidence * 100)}%.</p>
+          <p className="text-[13px] text-muted-foreground">
+            Last utterance scored {Math.round(state.lastScore.confidence * 100)}%.
+          </p>
         )}
       </Section>
 
-      <Section title="Background noise" note={`A voice at the counter is about ${SPEECH_DB} dB. When noise is louder, Sahay asks the user to move closer.`}>
+      <Section
+        title="Background noise"
+        note={`A voice at the counter is about ${SPEECH_DB} dB. When noise is louder, Sahay asks the user to move closer.`}
+      >
         <div className="flex items-baseline justify-between">
           <span className="text-[28px] font-bold tabular-nums">{s.noiseDb} dB</span>
-          <span className={cn("rounded-md px-2 py-0.5 text-[13px] font-semibold", noisy ? "bg-ink text-white" : "bg-sun text-ink")}>
+          <span
+            className={cn(
+              "rounded-md px-2 py-0.5 text-[13px] font-semibold",
+              noisy ? "bg-ink text-white" : "bg-sun text-ink",
+            )}
+          >
             {noisy ? "Louder than the voice" : "Fine"}
           </span>
         </div>
         <div className="relative pt-1">
-          <Slider value={[s.noiseDb]} min={30} max={90} step={1} onValueChange={([v]) => set({ noiseDb: v })} aria-label="Background noise in decibels" />
+          <Slider
+            value={[s.noiseDb]}
+            min={30}
+            max={90}
+            step={1}
+            onValueChange={([v]) => set({ noiseDb: v })}
+            aria-label="Background noise in decibels"
+          />
           <Meter value={s.noiseDb} max={60} mark={SPEECH_DB - 30} label="Voice level" />
         </div>
       </Section>
@@ -218,7 +323,14 @@ function Controls() {
         />
         <div className="flex flex-col gap-2 pt-1">
           <span className="text-[14px] font-medium">Speaking speed {s.rate.toFixed(2)}×</span>
-          <Slider value={[s.rate * 100]} min={70} max={120} step={1} onValueChange={([v]) => set({ rate: v / 100 })} aria-label="Speaking speed" />
+          <Slider
+            value={[s.rate * 100]}
+            min={70}
+            max={120}
+            step={1}
+            onValueChange={([v]) => set({ rate: v / 100 })}
+            aria-label="Speaking speed"
+          />
         </div>
       </Section>
 
@@ -251,12 +363,26 @@ function Controls() {
   );
 }
 
-function ScenarioRow({ sc, onRun, running, disabled }: { sc: Scenario; onRun: () => void; running: boolean; disabled: boolean }) {
+function ScenarioRow({
+  sc,
+  onRun,
+  running,
+  disabled,
+  needsSarvam,
+}: {
+  sc: Scenario;
+  onRun: () => void;
+  running: boolean;
+  disabled: boolean;
+  needsSarvam: boolean;
+}) {
   return (
     <li className="flex items-start gap-3 border-b border-border py-4 last:border-b-0">
-      <div className="min-w-0 flex-1">
+      <div className={cn("min-w-0 flex-1", needsSarvam && "opacity-50")}>
         <div className="text-[14px] font-semibold">{sc.title}</div>
-        <div className="mt-0.5 text-[13px] leading-relaxed text-muted-foreground">{sc.summary}</div>
+        <div className="mt-0.5 text-[13px] leading-relaxed text-muted-foreground">
+          {needsSarvam ? "Needs Sarvam: add SARVAM_API_KEY to run this test." : sc.summary}
+        </div>
       </div>
       <button
         type="button"
@@ -350,7 +476,8 @@ function Tests() {
                 key={sc.id}
                 sc={sc}
                 running={runningId === sc.id}
-                disabled={!!runningId && runningId !== sc.id}
+                needsSarvam={sc.lang !== "en" && !state.sarvamOn}
+                disabled={(!!runningId && runningId !== sc.id) || (sc.lang !== "en" && !state.sarvamOn)}
                 onRun={() => run(sc)}
               />
             ))}
